@@ -1,0 +1,544 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>CloudDoc | Document Processing Platform</title>
+
+    <link rel="stylesheet" href="style.css">
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+</head>
+
+<body>
+
+    <!-- Sidebar -->
+
+    <aside class="sidebar">
+
+        <div class="logo">
+            <i class="fa-solid fa-cloud"></i>
+            Cloud<span>Doc</span>
+        </div>
+
+        <p class="logo-subtitle">
+            DOCUMENT INTELLIGENCE
+        </p>
+
+        <p class="menu-label">WORKSPACE</p>
+
+        <nav>
+
+            <a href="#dashboard" class="nav-link active">
+                <i class="fa-solid fa-chart-pie"></i>
+                Dashboard
+            </a>
+
+            <a href="#upload" class="nav-link">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+                Upload Document
+            </a>
+
+            <a href="#documents" class="nav-link">
+                <i class="fa-solid fa-folder-open"></i>
+                My Documents
+            </a>
+
+            <a href="#results" class="nav-link">
+                <i class="fa-solid fa-file-lines"></i>
+                Extracted Text
+            </a>
+
+            <a href="#architecture" class="nav-link">
+                <i class="fa-solid fa-network-wired"></i>
+                Cloud Architecture
+            </a>
+
+        </nav>
+
+        <div class="sidebar-footer">
+
+            <i class="fa-brands fa-aws"></i>
+
+            <div>
+                <strong>AWS Cloud Platform</strong>
+                <p>Serverless Architecture</p>
+            </div>
+
+        </div>
+
+    </aside>
+
+    <!-- Main Content -->
+
+    <main class="main-content">
+
+        <!-- Header -->
+
+        <header class="topbar">
+
+            <div>
+                <p class="breadcrumb">
+                    WORKSPACE / DASHBOARD
+                </p>
+
+                <h1>Document Processing</h1>
+            </div>
+
+            <div class="system-status">
+                <span class="status-dot"></span>
+                <span id="systemStatus">Demo Mode</span>
+            </div>
+
+        </header>
+
+        <!-- Dashboard -->
+
+        <section id="dashboard">
+
+            <div class="welcome-banner">
+
+                <div>
+
+                    <p class="eyebrow">
+                        SERVERLESS DOCUMENT INTELLIGENCE
+                    </p>
+
+                    <h2>Transform Documents Into Data</h2>
+
+                    <p class="banner-description">
+                        Upload, process and extract text from
+                        documents using AWS cloud services.
+                    </p>
+
+                    <a href="#upload" class="primary-btn">
+                        <i class="fa-solid fa-cloud-arrow-up"></i>
+                        Upload Document
+                    </a>
+
+                </div>
+
+                <div class="banner-icon">
+                    <i class="fa-solid fa-file-shield"></i>
+                </div>
+
+            </div>
+
+            <!-- Statistics Cards -->
+
+            <div class="stats-grid">
+
+                <div class="stat-card">
+
+                    <div class="stat-icon cyan">
+                        <i class="fa-solid fa-file"></i>
+                    </div>
+
+                    <p>Total Documents</p>
+
+                    <h2 id="totalDocuments">0</h2>
+
+                    <span>All uploaded documents</span>
+
+                </div>
+
+                <div class="stat-card">
+
+                    <div class="stat-icon green">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+
+                    <p>Processed</p>
+
+                    <h2 id="processedDocuments">0</h2>
+
+                    <span>Successfully completed</span>
+
+                </div>
+
+                <div class="stat-card">
+
+                    <div class="stat-icon purple">
+                        <i class="fa-solid fa-spinner"></i>
+                    </div>
+
+                    <p>Processing</p>
+
+                    <h2 id="processingDocuments">0</h2>
+
+                    <span>Currently in progress</span>
+
+                </div>
+
+                <div class="stat-card">
+
+                    <div class="stat-icon red">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                    </div>
+
+                    <p>Failed</p>
+
+                    <h2 id="failedDocuments">0</h2>
+
+                    <span>Requires attention</span>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Upload Document Section -->
+
+        <section id="upload" class="panel">
+
+            <div class="panel-header">
+
+                <div>
+                    <h2>Upload Document</h2>
+                    <p>Select a document for text extraction.</p>
+                </div>
+
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+
+            </div>
+
+            <div id="dropZone" class="drop-zone">
+
+                <div class="upload-icon">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                </div>
+
+                <h3>Drag and drop your document here</h3>
+
+                <p>or browse files from your computer</p>
+
+                <input type="file"
+                       id="fileInput"
+                       accept=".pdf,.png,.jpg,.jpeg"
+                       hidden>
+
+                <button type="button"
+                        id="browseBtn"
+                        class="secondary-btn">
+
+                    <i class="fa-solid fa-folder-open"></i>
+                    Browse Files
+
+                </button>
+
+                <p class="file-info">
+                    Supported formats: PDF, PNG, JPG, JPEG
+                </p>
+
+                <p class="file-info">
+                    Maximum upload size: 10 MB
+                </p>
+
+            </div>
+
+            <!-- Selected File -->
+
+            <div id="selectedFile" class="selected-file" hidden>
+
+                <i class="fa-solid fa-file"></i>
+
+                <div class="file-details">
+
+                    <strong id="selectedFileName"></strong>
+
+                    <p id="selectedFileSize"></p>
+
+                </div>
+
+                <button id="removeFileBtn"
+                        class="icon-btn"
+                        type="button"
+                        aria-label="Remove selected file">
+
+                    <i class="fa-solid fa-xmark"></i>
+
+                </button>
+
+            </div>
+
+            <!-- Upload Progress -->
+
+            <div id="uploadProgress" class="upload-progress" hidden>
+
+                <div class="progress-header">
+
+                    <span id="progressStatus">
+                        Uploading document...
+                    </span>
+
+                    <span id="progressPercentage">0%</span>
+
+                </div>
+
+                <div class="progress-track">
+                    <div id="progressBar" class="progress-bar"></div>
+                </div>
+
+            </div>
+
+            <button id="processBtn"
+                    class="primary-btn process-btn"
+                    type="button"
+                    disabled>
+
+                <i class="fa-solid fa-bolt"></i>
+                Upload & Process Document
+
+            </button>
+
+        </section>
+
+        <!-- Document History -->
+
+        <section id="documents" class="panel">
+
+            <div class="panel-header">
+
+                <div>
+                    <h2>Document History</h2>
+                    <p>Track and manage your uploaded documents.</p>
+                </div>
+
+                <button id="refreshBtn"
+                        class="secondary-btn"
+                        type="button">
+
+                    <i class="fa-solid fa-rotate"></i>
+                    Refresh
+
+                </button>
+
+            </div>
+
+            <!-- Search and Filter -->
+
+            <div class="toolbar">
+
+                <div class="search-box">
+
+                    <i class="fa-solid fa-magnifying-glass"></i>
+
+                    <input type="search"
+                           id="searchInput"
+                           placeholder="Search documents..."
+                           aria-label="Search documents">
+
+                </div>
+
+                <select id="statusFilter"
+                        aria-label="Filter by status">
+
+                    <option value="">All Statuses</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Processing">Processing</option>
+                    <option value="Failed">Failed</option>
+
+                </select>
+
+            </div>
+
+            <!-- Documents Table -->
+
+            <div class="table-container">
+
+                <table>
+
+                    <thead>
+
+                        <tr>
+                            <th>Document ID</th>
+                            <th>File Name</th>
+                            <th>Type</th>
+                            <th>Size</th>
+                            <th>Upload Date</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody id="documentTable">
+
+                        <tr>
+                            <td colspan="7" class="empty-state">
+                                No documents uploaded yet.
+                            </td>
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            <p id="recordCount" class="record-count">
+                Showing 0 documents
+            </p>
+
+        </section>
+
+        <!-- Extracted Text Section -->
+
+        <section id="results" class="panel">
+
+            <div class="panel-header">
+
+                <div>
+                    <h2>Extracted Text</h2>
+                    <p>View text extracted from your documents.</p>
+                </div>
+
+                <div class="result-actions">
+
+                    <button id="copyTextBtn"
+                            class="secondary-btn"
+                            type="button"
+                            disabled>
+
+                        <i class="fa-solid fa-copy"></i>
+                        Copy
+
+                    </button>
+
+                    <button id="downloadTextBtn"
+                            class="primary-btn"
+                            type="button"
+                            disabled>
+
+                        <i class="fa-solid fa-download"></i>
+                        Download
+
+                    </button>
+
+                </div>
+
+            </div>
+
+            <div class="result-info">
+
+                <span>
+                    Document:
+                    <strong id="resultFileName">Not selected</strong>
+                </span>
+
+                <span>
+                    Words:
+                    <strong id="wordCount">0</strong>
+                </span>
+
+            </div>
+
+            <div class="text-viewer">
+
+                <pre id="extractedText">Select a processed document to view extracted text.</pre>
+
+            </div>
+
+        </section>
+
+        <!-- AWS Architecture -->
+
+        <section id="architecture" class="panel">
+
+            <div class="panel-header">
+
+                <div>
+                    <h2>Cloud Architecture</h2>
+                    <p>Planned AWS services for CloudDoc.</p>
+                </div>
+
+                <span class="architecture-label">
+                    Serverless
+                </span>
+
+            </div>
+
+            <div class="services-grid">
+
+                <div class="service-card">
+                    <i class="fa-solid fa-network-wired"></i>
+                    <h3>API Gateway</h3>
+                    <p>REST API management</p>
+                </div>
+
+                <div class="service-card">
+                    <i class="fa-solid fa-bucket"></i>
+                    <h3>Amazon S3</h3>
+                    <p>Document storage</p>
+                </div>
+
+                <div class="service-card">
+                    <i class="fa-solid fa-list"></i>
+                    <h3>Amazon SQS</h3>
+                    <p>Message queue</p>
+                </div>
+
+                <div class="service-card">
+                    <i class="fa-solid fa-bolt"></i>
+                    <h3>AWS Lambda</h3>
+                    <p>Serverless processing</p>
+                </div>
+
+                <div class="service-card">
+                    <i class="fa-solid fa-file-lines"></i>
+                    <h3>Amazon Textract</h3>
+                    <p>Document text extraction</p>
+                </div>
+
+                <div class="service-card">
+                    <i class="fa-solid fa-database"></i>
+                    <h3>Amazon DynamoDB</h3>
+                    <p>Processing results</p>
+                </div>
+
+                <div class="service-card">
+                    <i class="fa-solid fa-shield-halved"></i>
+                    <h3>IAM & KMS</h3>
+                    <p>Permissions and encryption</p>
+                </div>
+
+                <div class="service-card">
+                    <i class="fa-solid fa-chart-line"></i>
+                    <h3>Amazon CloudWatch</h3>
+                    <p>Logs and monitoring</p>
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Footer -->
+
+        <footer>
+
+            <p>
+                CloudDoc | Serverless Document Processing Platform
+            </p>
+
+            <p>Built for AWS Cloud Architecture</p>
+
+        </footer>
+
+    </main>
+
+    <!-- Notification -->
+
+    <div id="toast"
+         class="toast"
+         role="status"
+         aria-live="polite">
+    </div>
+
+    <script src="script.js"></script>
+
+</body>
+</html>
