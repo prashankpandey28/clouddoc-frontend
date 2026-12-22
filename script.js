@@ -3,6 +3,9 @@
 // CLOUDDOC - DOCUMENT PROCESSING PLATFORM
 // ======================================
 
+const API_BASE_URL =
+    "https://8womr6ric4.execute-api.ap-southeast-2.amazonaws.com";
+
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 const ALLOWED_EXTENSIONS = [
@@ -18,6 +21,7 @@ let selectedFile = null;
 let selectedDocumentId = null;
 let isProcessing = false;
 let documents = [];
+let toastTimer;
 
 
 // ======================================
@@ -48,6 +52,62 @@ const downloadTextBtn = document.getElementById("downloadTextBtn");
 
 
 // ======================================
+// AWS API HEALTH CHECK
+// ======================================
+
+async function checkAPIHealth() {
+
+    const systemStatus =
+        document.getElementById("systemStatus");
+
+    systemStatus.textContent = "Connecting to AWS...";
+
+    try {
+
+        const response = await fetch(
+            `${API_BASE_URL}/health`,
+            {
+                method: "GET"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("API connection failed");
+        }
+
+        const data = await response.json();
+
+        console.log("AWS API Response:", data);
+
+        if (data.status !== "healthy") {
+            throw new Error("API is unhealthy");
+        }
+
+        systemStatus.textContent =
+            "AWS Connected (Demo Mode)";
+
+        showToast(
+            "CloudDoc API connected successfully."
+        );
+
+    } catch (error) {
+
+        systemStatus.textContent =
+            "AWS Disconnected (Demo Mode)";
+
+        console.error("AWS Connection Error:", error);
+
+        showToast(
+            "Unable to connect to AWS API.",
+            true
+        );
+
+    }
+
+}
+
+
+// ======================================
 // LOCAL STORAGE
 // ======================================
 
@@ -60,8 +120,6 @@ function loadDocuments() {
         );
 
         documents = Array.isArray(saved) ? saved : [];
-
-        // Recover interrupted demo processing
 
         documents.forEach(doc => {
 
@@ -84,6 +142,7 @@ function loadDocuments() {
 
 }
 
+
 function saveDocuments() {
 
     try {
@@ -95,7 +154,10 @@ function saveDocuments() {
 
     } catch {
 
-        showToast("Unable to save local records.", true);
+        showToast(
+            "Unable to save local records.",
+            true
+        );
 
     }
 
@@ -139,6 +201,7 @@ browseBtn.addEventListener("click", () => {
 
 });
 
+
 fileInput.addEventListener("change", () => {
 
     if (fileInput.files.length > 0) {
@@ -148,6 +211,7 @@ fileInput.addEventListener("change", () => {
     }
 
 });
+
 
 function selectFile(file) {
 
@@ -182,7 +246,10 @@ function selectFile(file) {
 
     if (file.size === 0) {
 
-        showToast("The selected file is empty.", true);
+        showToast(
+            "The selected file is empty.",
+            true
+        );
 
         return;
 
@@ -191,9 +258,12 @@ function selectFile(file) {
     selectedFile = file;
 
     selectedFileName.textContent = file.name;
-    selectedFileSize.textContent = formatFileSize(file.size);
+
+    selectedFileSize.textContent =
+        formatFileSize(file.size);
 
     selectedFileBox.hidden = false;
+
     uploadProgress.hidden = true;
 
     processBtn.disabled = false;
@@ -219,11 +289,13 @@ dropZone.addEventListener("dragover", event => {
 
 });
 
+
 dropZone.addEventListener("dragleave", () => {
 
     dropZone.classList.remove("drag-over");
 
 });
+
 
 dropZone.addEventListener("drop", event => {
 
@@ -257,6 +329,7 @@ document.getElementById("removeFileBtn")
 
     });
 
+
 function clearSelectedFile() {
 
     selectedFile = null;
@@ -284,9 +357,12 @@ function updateProgress(percent, message) {
 
 }
 
+
 function delay(ms) {
 
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise(
+        resolve => setTimeout(resolve, ms)
+    );
 
 }
 
@@ -295,7 +371,11 @@ function delay(ms) {
 // DEMO DOCUMENT PROCESSING
 // ======================================
 
-processBtn.addEventListener("click", processDocument);
+processBtn.addEventListener(
+    "click",
+    processDocument
+);
+
 
 async function processDocument() {
 
@@ -304,9 +384,12 @@ async function processDocument() {
     isProcessing = true;
 
     processBtn.disabled = true;
+
     browseBtn.disabled = true;
 
-    document.getElementById("removeFileBtn").disabled = true;
+    document.getElementById(
+        "removeFileBtn"
+    ).disabled = true;
 
     uploadProgress.hidden = false;
 
@@ -343,9 +426,16 @@ async function processDocument() {
 
     try {
 
-        updateProgress(0, "Starting demo upload...");
+        updateProgress(
+            0,
+            "Starting demo upload..."
+        );
 
-        for (let progress = 10; progress <= 100; progress += 10) {
+        for (
+            let progress = 10;
+            progress <= 100;
+            progress += 10
+        ) {
 
             await delay(150);
 
@@ -363,11 +453,8 @@ async function processDocument() {
 
         await delay(1800);
 
-        // Temporary sample text.
-        // This is NOT extracted from the uploaded file.
-        // Amazon Textract will replace this demo logic.
-
-        documentRecord.text = generateDemoText(file);
+        documentRecord.text =
+            generateDemoText(file);
 
         documentRecord.status = "Completed";
 
@@ -382,9 +469,16 @@ async function processDocument() {
             "Demo processing completed!"
         );
 
-        showToast("Demo processing completed successfully.");
+        showToast(
+            "Demo processing completed successfully."
+        );
 
     } catch (error) {
+
+        console.error(
+            "Processing Error:",
+            error
+        );
 
         documentRecord.status = "Failed";
 
@@ -394,9 +488,15 @@ async function processDocument() {
 
         renderDocuments();
 
-        updateProgress(0, "Processing failed.");
+        updateProgress(
+            0,
+            "Processing failed."
+        );
 
-        showToast("Document processing failed.", true);
+        showToast(
+            "Document processing failed.",
+            true
+        );
 
     } finally {
 
@@ -404,7 +504,9 @@ async function processDocument() {
 
         browseBtn.disabled = false;
 
-        document.getElementById("removeFileBtn").disabled = false;
+        document.getElementById(
+            "removeFileBtn"
+        ).disabled = false;
 
         clearSelectedFile();
 
@@ -435,19 +537,24 @@ the CloudDoc frontend interface.
 No actual text has been extracted from
 your uploaded document.
 
-The production application will use
-Amazon Textract to extract document text.
+AWS API Gateway health-check integration
+has been configured.
 
 PLANNED PROCESSING WORKFLOW
 
 1. API Gateway receives the upload request.
+
 2. Lambda generates a pre-signed S3 URL.
+
 3. The document is uploaded to Amazon S3.
-4. Amazon SQS queues the processing event.
-5. AWS Lambda initiates Amazon Textract.
-6. Processing results are stored in DynamoDB
-   or S3 for larger results.
-7. The frontend retrieves the results via API.
+
+4. Amazon S3 triggers the processing Lambda.
+
+5. AWS Lambda extracts PDF text using pypdf.
+
+6. Processing results are stored in DynamoDB.
+
+7. The frontend retrieves results via API.
 
 ----------------------------------------
 
@@ -462,23 +569,27 @@ End of demonstration result.`;
 
 function updateDashboard() {
 
-    document.getElementById("totalDocuments").textContent =
-        documents.length;
+    document.getElementById(
+        "totalDocuments"
+    ).textContent = documents.length;
 
-    document.getElementById("processedDocuments").textContent =
-        documents.filter(
-            doc => doc.status === "Completed"
-        ).length;
+    document.getElementById(
+        "processedDocuments"
+    ).textContent = documents.filter(
+        doc => doc.status === "Completed"
+    ).length;
 
-    document.getElementById("processingDocuments").textContent =
-        documents.filter(
-            doc => doc.status === "Processing"
-        ).length;
+    document.getElementById(
+        "processingDocuments"
+    ).textContent = documents.filter(
+        doc => doc.status === "Processing"
+    ).length;
 
-    document.getElementById("failedDocuments").textContent =
-        documents.filter(
-            doc => doc.status === "Failed"
-        ).length;
+    document.getElementById(
+        "failedDocuments"
+    ).textContent = documents.filter(
+        doc => doc.status === "Failed"
+    ).length;
 
 }
 
@@ -489,7 +600,8 @@ function updateDashboard() {
 
 function renderDocuments() {
 
-    const search = searchInput.value.toLowerCase().trim();
+    const search =
+        searchInput.value.toLowerCase().trim();
 
     const status = statusFilter.value;
 
@@ -528,7 +640,8 @@ function renderDocuments() {
 
         values.forEach(value => {
 
-            const cell = document.createElement("td");
+            const cell =
+                document.createElement("td");
 
             cell.textContent = value;
 
@@ -536,11 +649,14 @@ function renderDocuments() {
 
         });
 
+
         // Status Badge
 
-        const statusCell = document.createElement("td");
+        const statusCell =
+            document.createElement("td");
 
-        const badge = document.createElement("span");
+        const badge =
+            document.createElement("span");
 
         badge.className =
             "status-badge status-" +
@@ -552,11 +668,14 @@ function renderDocuments() {
 
         row.appendChild(statusCell);
 
+
         // Action Buttons
 
-        const actions = document.createElement("td");
+        const actions =
+            document.createElement("td");
 
-        const viewBtn = document.createElement("button");
+        const viewBtn =
+            document.createElement("button");
 
         viewBtn.className = "action-btn";
 
@@ -565,9 +684,13 @@ function renderDocuments() {
 
         viewBtn.title = "View Document";
 
-        viewBtn.setAttribute("aria-label", "View " + doc.name);
+        viewBtn.setAttribute(
+            "aria-label",
+            "View " + doc.name
+        );
 
-        viewBtn.disabled = doc.status !== "Completed";
+        viewBtn.disabled =
+            doc.status !== "Completed";
 
         viewBtn.addEventListener("click", () => {
 
@@ -575,18 +698,27 @@ function renderDocuments() {
 
         });
 
-        const deleteBtn = document.createElement("button");
 
-        deleteBtn.className = "action-btn delete-btn";
+        // Delete Button
+
+        const deleteBtn =
+            document.createElement("button");
+
+        deleteBtn.className =
+            "action-btn delete-btn";
 
         deleteBtn.innerHTML =
             '<i class="fa-solid fa-trash"></i>';
 
         deleteBtn.title = "Delete Document";
 
-        deleteBtn.setAttribute("aria-label", "Delete " + doc.name);
+        deleteBtn.setAttribute(
+            "aria-label",
+            "Delete " + doc.name
+        );
 
-        deleteBtn.disabled = doc.status === "Processing";
+        deleteBtn.disabled =
+            doc.status === "Processing";
 
         deleteBtn.addEventListener("click", () => {
 
@@ -594,7 +726,10 @@ function renderDocuments() {
 
         });
 
-        actions.append(viewBtn, deleteBtn);
+        actions.append(
+            viewBtn,
+            deleteBtn
+        );
 
         row.appendChild(actions);
 
@@ -602,11 +737,16 @@ function renderDocuments() {
 
     });
 
+
+    // Empty State
+
     if (filtered.length === 0) {
 
-        const row = document.createElement("tr");
+        const row =
+            document.createElement("tr");
 
-        const cell = document.createElement("td");
+        const cell =
+            document.createElement("td");
 
         cell.colSpan = 7;
 
@@ -620,7 +760,9 @@ function renderDocuments() {
 
     }
 
-    document.getElementById("recordCount").textContent =
+    document.getElementById(
+        "recordCount"
+    ).textContent =
         `Showing ${filtered.length} of ${documents.length} documents`;
 
     updateDashboard();
@@ -634,14 +776,17 @@ function renderDocuments() {
 
 function viewDocument(id) {
 
-    const doc = documents.find(item => item.id === id);
+    const doc = documents.find(
+        item => item.id === id
+    );
 
     if (!doc || doc.status !== "Completed") return;
 
     selectedDocumentId = id;
 
-    document.getElementById("resultFileName").textContent =
-        doc.name;
+    document.getElementById(
+        "resultFileName"
+    ).textContent = doc.name;
 
     extractedText.textContent = doc.text;
 
@@ -649,14 +794,18 @@ function viewDocument(id) {
         ? doc.text.trim().split(/\s+/).length
         : 0;
 
-    document.getElementById("wordCount").textContent = words;
+    document.getElementById(
+        "wordCount"
+    ).textContent = words;
 
     copyTextBtn.disabled = false;
 
     downloadTextBtn.disabled = false;
 
     document.getElementById("results")
-        .scrollIntoView({ behavior: "smooth" });
+        .scrollIntoView({
+            behavior: "smooth"
+        });
 
 }
 
@@ -675,14 +824,18 @@ copyTextBtn.addEventListener("click", async () => {
 
     try {
 
-        await navigator.clipboard.writeText(doc.text);
+        await navigator.clipboard.writeText(
+            doc.text
+        );
 
-        showToast("Text copied successfully.");
+        showToast(
+            "Text copied successfully."
+        );
 
     } catch {
 
         showToast(
-            "Unable to copy. Try running with Live Server.",
+            "Unable to copy text.",
             true
         );
 
@@ -707,7 +860,9 @@ downloadTextBtn.addEventListener("click", () => {
 
         [doc.text],
 
-        { type: "text/plain;charset=utf-8" }
+        {
+            type: "text/plain;charset=utf-8"
+        }
 
     );
 
@@ -717,8 +872,9 @@ downloadTextBtn.addEventListener("click", () => {
 
     link.href = url;
 
-    link.download = doc.name.replace(/\.[^.]+$/, "") +
-        "-demo-result.txt";
+    link.download =
+        doc.name.replace(/\.[^.]+$/, "") +
+        (doc.demo ? "-demo-result.txt" : "-result.txt");
 
     document.body.appendChild(link);
 
@@ -726,9 +882,14 @@ downloadTextBtn.addEventListener("click", () => {
 
     link.remove();
 
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(
+        () => URL.revokeObjectURL(url),
+        1000
+    );
 
-    showToast("Demo result downloaded.");
+    showToast(
+        "Document result downloaded."
+    );
 
 });
 
@@ -739,7 +900,9 @@ downloadTextBtn.addEventListener("click", () => {
 
 function deleteDocument(id) {
 
-    const doc = documents.find(item => item.id === id);
+    const doc = documents.find(
+        item => item.id === id
+    );
 
     if (!doc || doc.status === "Processing") return;
 
@@ -749,7 +912,9 @@ function deleteDocument(id) {
 
     if (!confirmed) return;
 
-    documents = documents.filter(doc => doc.id !== id);
+    documents = documents.filter(
+        doc => doc.id !== id
+    );
 
     if (selectedDocumentId === id) {
 
@@ -761,7 +926,9 @@ function deleteDocument(id) {
 
     renderDocuments();
 
-    showToast("Document record deleted successfully.");
+    showToast(
+        "Document record deleted successfully."
+    );
 
 }
 
@@ -774,10 +941,13 @@ function resetTextViewer() {
 
     selectedDocumentId = null;
 
-    document.getElementById("resultFileName").textContent =
-        "Not selected";
+    document.getElementById(
+        "resultFileName"
+    ).textContent = "Not selected";
 
-    document.getElementById("wordCount").textContent = "0";
+    document.getElementById(
+        "wordCount"
+    ).textContent = "0";
 
     extractedText.textContent =
         "Select a processed document to view extracted text.";
@@ -793,16 +963,22 @@ function resetTextViewer() {
 // SEARCH, FILTER AND REFRESH
 // ======================================
 
-searchInput.addEventListener("input", renderDocuments);
+searchInput.addEventListener(
+    "input",
+    renderDocuments
+);
 
-statusFilter.addEventListener("change", renderDocuments);
+statusFilter.addEventListener(
+    "change",
+    renderDocuments
+);
 
 document.getElementById("refreshBtn")
     .addEventListener("click", () => {
 
         renderDocuments();
 
-        showToast("Document history refreshed.");
+        checkAPIHealth();
 
     });
 
@@ -833,8 +1009,6 @@ document.querySelectorAll(".nav-link")
 // ======================================
 // TOAST NOTIFICATIONS
 // ======================================
-
-let toastTimer;
 
 function showToast(message, error = false) {
 
@@ -867,5 +1041,8 @@ renderDocuments();
 
 resetTextViewer();
 
-document.getElementById("systemStatus").textContent =
-    "Demo Mode";
+checkAPIHealth();
+
+console.log("CloudDoc initialized successfully.");
+
+console.log("AWS API Gateway:", API_BASE_URL);
