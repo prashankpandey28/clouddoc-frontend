@@ -1,1048 +1,879 @@
 
+
+
+
 // ======================================
-// CLOUDDOC - DOCUMENT PROCESSING PLATFORM
+// CLOUDDOC AWS CONFIGURATION
 // ======================================
 
 const API_BASE_URL =
     "https://8womr6ric4.execute-api.ap-southeast-2.amazonaws.com";
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const COGNITO_DOMAIN =
+    "https://ap-southeast-2fpcizngzm.auth.ap-southeast-2.amazoncognito.com";
 
-const ALLOWED_EXTENSIONS = [
-    "pdf",
-    "png",
-    "jpg",
-    "jpeg"
-];
+const CLIENT_ID =
+    "2cj98i95jg7gnihnhjq3beqse4";
 
-const STORAGE_KEY = "clouddocDocuments";
+const REDIRECT_URI =
+    window.location.hostname === "prashankpandey28.github.io"
+        ? "https://prashankpandey28.github.io/clouddoc-frontend/"
+        : "http://127.0.0.1:3000/frontend/index.html";
 
-let selectedFile = null;
-let selectedDocumentId = null;
-let isProcessing = false;
+
+const AUTH_KEY = "clouddoc.auth";
+const PKCE_KEY = "clouddoc.pkce";
+
+const $ = id => document.getElementById(id);
+
 let documents = [];
+let selectedFile = null;
+let viewed = null;
+let busy = false;
 let toastTimer;
 
+// ======================================
+// COGNITO AUTHENTICATION
+// ======================================
+
+function base64url(bytes) {
+    return btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+}
+
+function randomValue() {
+    return base64url(
+        crypto.getRandomValues(new Uint8Array(32))
+    );
+}
+
+function getSession() {
+    try {
+        const session = JSON.parse(
+            sessionStorage.getItem(AUTH_KEY)
+        );
+
+        return session?.accessToken &&
+            session.expiresAt > Date.now()
+            ? session
+            : null;
+
+    } catch {
+        return null;
+    }
+}
 
 // ======================================
-// DOM ELEMENTS
+// SIGN IN
 // ======================================
 
-const fileInput = document.getElementById("fileInput");
-const browseBtn = document.getElementById("browseBtn");
-const dropZone = document.getElementById("dropZone");
-const processBtn = document.getElementById("processBtn");
+async function signIn() {
 
-const selectedFileBox = document.getElementById("selectedFile");
-const selectedFileName = document.getElementById("selectedFileName");
-const selectedFileSize = document.getElementById("selectedFileSize");
+    const verifier = randomValue();
+    const state = randomValue();
 
-const uploadProgress = document.getElementById("uploadProgress");
-const progressBar = document.getElementById("progressBar");
-const progressPercentage = document.getElementById("progressPercentage");
-const progressStatus = document.getElementById("progressStatus");
+    const challenge = base64url(
+        new Uint8Array(
+            await crypto.subtle.digest(
+                "SHA-256",
+                new TextEncoder().encode(verifier)
+            )
+        )
+    );
 
-const documentTable = document.getElementById("documentTable");
-const searchInput = document.getElementById("searchInput");
-const statusFilter = document.getElementById("statusFilter");
+    sessionStorage.setItem(
+        PKCE_KEY,
+        JSON.stringify({ verifier, state })
+    );
 
-const extractedText = document.getElementById("extractedText");
-const copyTextBtn = document.getElementById("copyTextBtn");
-const downloadTextBtn = document.getElementById("downloadTextBtn");
+    const params = new URLSearchParams({
+        client_id: CLIENT_ID,
+        response_type: "code",
+        redirect_uri: REDIRECT_URI,
+        scope: "openid email",
+        state: state,
+        code_challenge: challenge,
+        code_challenge_method: "S256"
+    });
 
+    location.assign(
+        `${COGNITO_DOMAIN}/oauth2/authorize?${params}`
+    );
+}
 
 // ======================================
-// AWS API HEALTH CHECK
+// LOGIN CALLBACK
+// ======================================
+
+async function handleCallback() {
+
+    const params = new URLSearchParams(location.search);
+
+    if (!params.has("code") && !params.has("error")) {
+        return;
+    }
+
+    history.replaceState(null, "", location.pathname);
+
+    const pending = JSON.parse(
+        sessionStorage.getItem(PKCE_KEY) || "null"
+    );
+
+    sessionStorage.removeItem(PKCE_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
+
+    if (
+        params.has("error") ||
+        !pending ||
+        pending.state !== params.get("state")
+    ) {
+        throw new Error(
+            "Login verification failed. Sign in again."
+        );
+    }
+
+    const response = await fetch(
+        `${COGNITO_DOMAIN}/oauth2/token`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type":
+                    "application/x-www-form-urlencoded"
+            },
+            body: new URLSearchParams({
+                grant_type: "authorization_code",
+                client_id: CLIENT_ID,
+                code: params.get("code"),
+                redirect_uri: REDIRECT_URI,
+                code_verifier: pending.verifier
+            })
+        }
+    );
+
+    if (!response.ok) {
+        throw new Error("Cognito token exchange failed.");
+    }
+
+    const tokens = await response.json();
+
+    sessionStorage.setItem(
+        AUTH_KEY,
+        JSON.stringify({
+            accessToken: tokens.access_token,
+            expiresAt:
+                Date.now() + tokens.expires_in * 1000
+        })
+    );
+}
+
+// ======================================
+// SIGN OUT
+// ======================================
+
+function signOut() {
+
+    sessionStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(PKCE_KEY);
+
+    documents = [];
+
+    renderDocuments();
+    resetTextViewer();
+
+    const params = new URLSearchParams({
+        client_id: CLIENT_ID,
+        logout_uri: REDIRECT_URI
+    });
+
+    location.assign(
+        `${COGNITO_DOMAIN}/logout?${params}`
+    );
+}
+
+// ======================================
+// AUTHENTICATED API REQUEST
+// ======================================
+
+async function authenticatedFetch(path, options = {}) {
+
+    const session = getSession();
+
+    if (!session) {
+        throw new Error("Please sign in first.");
+    }
+
+    const headers = new Headers(options.headers);
+
+    headers.set(
+        "Authorization",
+        `Bearer ${session.accessToken}`
+    );
+
+    return fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers
+    });
+}
+
+async function readResponse(response) {
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        throw new Error(
+            `HTTP ${response.status}: ${
+                data.message || response.statusText
+            }`
+        );
+    }
+
+    return data;
+}
+
+// ======================================
+// NOTIFICATIONS
+// ======================================
+
+function showToast(message, error = false) {
+
+    const toast = $("toast");
+
+    toast.textContent = message;
+    toast.classList.add("show");
+    toast.classList.toggle("error", error);
+
+    console[error ? "error" : "log"](message);
+
+    clearTimeout(toastTimer);
+
+    toastTimer = setTimeout(() => {
+        toast.classList.remove("show");
+    }, 5000);
+}
+
+// ======================================
+// FILE UTILITIES
+// ======================================
+
+function formatSize(size) {
+
+    if (size == null || !Number.isFinite(Number(size))) {
+        return "—";
+    }
+
+    if (size < 1024) {
+        return `${size} B`;
+    }
+
+    if (size < 1048576) {
+        return `${(size / 1024).toFixed(1)} KB`;
+    }
+
+    return `${(size / 1048576).toFixed(1)} MB`;
+}
+
+function statusOf(document) {
+
+    const status = String(
+        document.status || "Unknown"
+    ).toLowerCase();
+
+    if (["processed", "completed", "success"].includes(status)) {
+        return "Completed";
+    }
+
+    if (["processing", "pending", "uploaded"].includes(status)) {
+        return "Processing";
+    }
+
+    if (["failed", "error", "no text found"].includes(status)) {
+        return "Failed";
+    }
+
+    return String(document.status || "Unknown");
+}
+
+function nameOf(document) {
+    return document.filename ||
+        document.file_name ||
+        document.key ||
+        "Unnamed PDF";
+}
+
+// ======================================
+// API HEALTH CHECK
 // ======================================
 
 async function checkAPIHealth() {
 
-    const systemStatus =
-        document.getElementById("systemStatus");
-
-    systemStatus.textContent = "Connecting to AWS...";
-
     try {
 
         const response = await fetch(
-            `${API_BASE_URL}/health`,
-            {
-                method: "GET"
-            }
+            `${API_BASE_URL}/health`
         );
 
-        if (!response.ok) {
-            throw new Error("API connection failed");
-        }
+        await readResponse(response);
 
-        const data = await response.json();
+        $("systemStatus").textContent =
+            "AWS API Connected";
 
-        console.log("AWS API Response:", data);
-
-        if (data.status !== "healthy") {
-            throw new Error("API is unhealthy");
-        }
-
-        systemStatus.textContent =
-            "AWS Connected (Demo Mode)";
-
-        showToast(
-            "CloudDoc API connected successfully."
-        );
+        console.log("AWS API connected successfully.");
 
     } catch (error) {
 
-        systemStatus.textContent =
-            "AWS Disconnected (Demo Mode)";
+        $("systemStatus").textContent = "API Offline";
 
-        console.error("AWS Connection Error:", error);
-
-        showToast(
-            "Unable to connect to AWS API.",
-            true
-        );
-
+        console.error("Health check:", error.message);
     }
-
 }
 
-
 // ======================================
-// LOCAL STORAGE
+// LOAD DOCUMENTS FROM DYNAMODB VIA API
 // ======================================
 
-function loadDocuments() {
+async function loadDocuments() {
 
-    try {
-
-        const saved = JSON.parse(
-            localStorage.getItem(STORAGE_KEY)
-        );
-
-        documents = Array.isArray(saved) ? saved : [];
-
-        documents.forEach(doc => {
-
-            if (doc.status === "Processing") {
-
-                doc.status = "Failed";
-                doc.text = "";
-
-            }
-
-        });
-
-        saveDocuments();
-
-    } catch {
-
+    if (!getSession()) {
         documents = [];
-
+        renderDocuments();
+        return;
     }
-
-}
-
-
-function saveDocuments() {
 
     try {
 
-        localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify(documents)
+        const response = await authenticatedFetch(
+            "/documents"
         );
 
-    } catch {
+        const data = await readResponse(response);
+
+        const list = Array.isArray(data)
+            ? data
+            : data.documents ?? data.items;
+
+        if (!Array.isArray(list)) {
+            throw new Error(
+                "Unexpected documents response format."
+            );
+        }
+
+        documents = list;
+
+        renderDocuments();
+
+        console.log("Documents loaded:", documents.length);
+
+    } catch (error) {
 
         showToast(
-            "Unable to save local records.",
+            "Document retrieval failed: " + error.message,
             true
         );
-
     }
-
 }
 
-
 // ======================================
-// FILE SIZE FORMAT
+// RENDER DASHBOARD AND DOCUMENT TABLE
 // ======================================
 
-function formatFileSize(bytes) {
+function renderDocuments() {
 
-    if (bytes < 1024) {
+    $("totalDocuments").textContent = documents.length;
 
-        return bytes + " B";
+    $("processedDocuments").textContent =
+        documents.filter(
+            d => statusOf(d) === "Completed"
+        ).length;
 
+    $("processingDocuments").textContent =
+        documents.filter(
+            d => statusOf(d) === "Processing"
+        ).length;
+
+    $("failedDocuments").textContent =
+        documents.filter(
+            d => statusOf(d) === "Failed"
+        ).length;
+
+    const search = $("searchInput").value.toLowerCase();
+    const filter = $("statusFilter").value;
+
+    const filtered = documents.filter(d => {
+
+        const matchesSearch = (
+            nameOf(d) + " " + (d.document_id || "")
+        ).toLowerCase().includes(search);
+
+        const matchesStatus =
+            !filter || statusOf(d) === filter;
+
+        return matchesSearch && matchesStatus;
+    });
+
+    const table = $("documentTable");
+
+    table.replaceChildren();
+
+    for (const document of filtered) {
+
+        const row = table.insertRow();
+
+        const date = new Date(
+            document.last_modified ||
+            document.upload_date ||
+            document.created_at ||
+            ""
+        );
+
+        const values = [
+            document.document_id || "—",
+            nameOf(document),
+            "PDF",
+            formatSize(document.file_size ?? document.size),
+            Number.isNaN(date.getTime())
+                ? "—"
+                : date.toLocaleString(),
+            statusOf(document)
+        ];
+
+        for (const value of values) {
+            row.insertCell().textContent = value;
+        }
+
+        const button = window.document.createElement("button");
+
+        button.type = "button";
+        button.className = "secondary-btn";
+        button.textContent = "View";
+
+        button.disabled =
+            typeof document.extracted_text !== "string";
+
+        button.onclick = () => viewDocument(document);
+
+        row.insertCell().append(button);
     }
 
-    if (bytes < 1024 * 1024) {
+    if (!filtered.length) {
 
-        return (bytes / 1024).toFixed(2) + " KB";
+        const cell = table.insertRow().insertCell();
 
+        cell.colSpan = 7;
+        cell.className = "empty-state";
+        cell.textContent = "No documents to display.";
     }
 
-    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
-
+    $("recordCount").textContent =
+        `Showing ${filtered.length} documents`;
 }
 
+// ======================================
+// EXTRACTED TEXT VIEWER
+// ======================================
+
+function resetTextViewer() {
+
+    viewed = null;
+
+    $("resultFileName").textContent = "Not selected";
+    $("wordCount").textContent = "0";
+
+    $("extractedText").textContent =
+        "Select a processed document to view extracted text.";
+
+    $("copyTextBtn").disabled = true;
+    $("downloadTextBtn").disabled = true;
+}
+
+function viewDocument(document) {
+
+    viewed = document;
+
+    const text = document.extracted_text || "";
+
+    $("resultFileName").textContent = nameOf(document);
+
+    $("wordCount").textContent = text.trim()
+        ? text.trim().split(/\s+/).length
+        : 0;
+
+    $("extractedText").textContent =
+        text || "No text found.";
+
+    $("copyTextBtn").disabled = !text;
+    $("downloadTextBtn").disabled = !text;
+
+    location.hash = "results";
+}
 
 // ======================================
-// FILE SELECTION
+// SELECT PDF FILE
 // ======================================
-
-browseBtn.addEventListener("click", () => {
-
-    if (!isProcessing) {
-
-        fileInput.click();
-
-    }
-
-});
-
-
-fileInput.addEventListener("change", () => {
-
-    if (fileInput.files.length > 0) {
-
-        selectFile(fileInput.files[0]);
-
-    }
-
-});
-
 
 function selectFile(file) {
 
-    if (isProcessing) return;
-
-    const extension = file.name
-        .split(".")
-        .pop()
-        .toLowerCase();
-
-    if (!ALLOWED_EXTENSIONS.includes(extension)) {
-
-        showToast(
-            "Only PDF, PNG, JPG and JPEG files are allowed.",
-            true
-        );
-
+    if (busy || !file) {
         return;
-
     }
 
-    if (file.size > MAX_FILE_SIZE) {
-
+    if (
+        !/\.pdf$/i.test(file.name) ||
+        file.size > 10 * 1024 * 1024 ||
+        !file.size
+    ) {
         showToast(
-            "File size must not exceed 10 MB.",
+            "Choose a non-empty PDF up to 10 MB.",
             true
         );
 
         return;
-
-    }
-
-    if (file.size === 0) {
-
-        showToast(
-            "The selected file is empty.",
-            true
-        );
-
-        return;
-
     }
 
     selectedFile = file;
 
-    selectedFileName.textContent = file.name;
-
-    selectedFileSize.textContent =
-        formatFileSize(file.size);
-
-    selectedFileBox.hidden = false;
-
-    uploadProgress.hidden = true;
-
-    processBtn.disabled = false;
-
-    showToast("Document selected successfully.");
-
+    $("selectedFile").hidden = false;
+    $("selectedFileName").textContent = file.name;
+    $("selectedFileSize").textContent = formatSize(file.size);
+    $("processBtn").disabled = false;
 }
 
-
-// ======================================
-// DRAG AND DROP
-// ======================================
-
-dropZone.addEventListener("dragover", event => {
-
-    event.preventDefault();
-
-    if (!isProcessing) {
-
-        dropZone.classList.add("drag-over");
-
-    }
-
-});
-
-
-dropZone.addEventListener("dragleave", () => {
-
-    dropZone.classList.remove("drag-over");
-
-});
-
-
-dropZone.addEventListener("drop", event => {
-
-    event.preventDefault();
-
-    dropZone.classList.remove("drag-over");
-
-    if (isProcessing) return;
-
-    if (event.dataTransfer.files.length > 0) {
-
-        selectFile(event.dataTransfer.files[0]);
-
-    }
-
-});
-
-
-// ======================================
-// REMOVE SELECTED FILE
-// ======================================
-
-document.getElementById("removeFileBtn")
-    .addEventListener("click", () => {
-
-        if (!isProcessing) {
-
-            clearSelectedFile();
-
-        }
-
-    });
-
-
-function clearSelectedFile() {
+function clearFile() {
 
     selectedFile = null;
 
-    fileInput.value = "";
-
-    selectedFileBox.hidden = true;
-
-    processBtn.disabled = true;
-
+    $("fileInput").value = "";
+    $("selectedFile").hidden = true;
+    $("processBtn").disabled = true;
 }
-
 
 // ======================================
 // UPLOAD PROGRESS
 // ======================================
 
-function updateProgress(percent, message) {
+function progress(percent, message) {
 
-    progressBar.style.width = percent + "%";
+    $("uploadProgress").hidden = false;
 
-    progressPercentage.textContent = percent + "%";
+    $("progressBar").style.width = percent + "%";
 
-    progressStatus.textContent = message;
+    $("progressPercentage").textContent =
+        percent + "%";
 
+    $("progressStatus").textContent = message;
 }
 
-
-function delay(ms) {
-
-    return new Promise(
-        resolve => setTimeout(resolve, ms)
-    );
-
-}
-
-
 // ======================================
-// DEMO DOCUMENT PROCESSING
+// UPLOAD PDF TO AMAZON S3
 // ======================================
 
-processBtn.addEventListener(
-    "click",
-    processDocument
-);
+async function uploadDocument() {
 
+    if (busy || !selectedFile) {
+        return;
+    }
 
-async function processDocument() {
+    if (!getSession()) {
+        showToast("Please sign in first.", true);
+        return;
+    }
 
-    if (!selectedFile || isProcessing) return;
+    busy = true;
 
-    isProcessing = true;
-
-    processBtn.disabled = true;
-
-    browseBtn.disabled = true;
-
-    document.getElementById(
-        "removeFileBtn"
-    ).disabled = true;
-
-    uploadProgress.hidden = false;
+    $("processBtn").disabled = true;
+    $("removeFileBtn").disabled = true;
 
     const file = selectedFile;
 
-    const documentRecord = {
-
-        id: "DOC-" + Date.now(),
-
-        name: file.name,
-
-        type: file.name
-            .split(".")
-            .pop()
-            .toUpperCase(),
-
-        size: file.size,
-
-        date: new Date().toISOString(),
-
-        status: "Processing",
-
-        text: "",
-
-        demo: true
-
-    };
-
-    documents.unshift(documentRecord);
-
-    saveDocuments();
-
-    renderDocuments();
-
     try {
 
-        updateProgress(
-            0,
-            "Starting demo upload..."
+        progress(0, "Requesting upload URL...");
+
+        const response = await authenticatedFetch(
+            "/upload",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    filename: file.name
+                })
+            }
         );
 
-        for (
-            let progress = 10;
-            progress <= 100;
-            progress += 10
-        ) {
+        const data = await readResponse(response);
 
-            await delay(150);
-
-            updateProgress(
-                progress,
-                "Simulating upload..."
-            );
-
+        if (!data.upload_url) {
+            throw new Error("Missing upload URL.");
         }
 
-        updateProgress(
+        progress(10, "Uploading PDF to Amazon S3...");
+
+        await new Promise((resolve, reject) => {
+
+            const xhr = new XMLHttpRequest();
+
+            xhr.open("PUT", data.upload_url);
+
+            xhr.setRequestHeader(
+                "Content-Type",
+                "application/pdf"
+            );
+
+            xhr.upload.onprogress = event => {
+
+                if (event.lengthComputable) {
+
+                    const percent = 10 + Math.round(
+                        85 * event.loaded / event.total
+                    );
+
+                    progress(percent, "Uploading PDF...");
+                }
+            };
+
+            xhr.onload = () => {
+
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    resolve();
+                } else {
+                    reject(
+                        new Error("S3 upload HTTP " + xhr.status)
+                    );
+                }
+            };
+
+            xhr.onerror = () => reject(
+                new Error(
+                    "S3 upload failed. Check network and S3 CORS."
+                )
+            );
+
+            xhr.send(file);
+        });
+
+        progress(
             100,
-            "Simulating document processing..."
+            "Uploaded — processing asynchronously"
         );
 
-        await delay(1800);
-
-        documentRecord.text =
-            generateDemoText(file);
-
-        documentRecord.status = "Completed";
-
-        saveDocuments();
-
-        renderDocuments();
-
-        viewDocument(documentRecord.id);
-
-        updateProgress(
-            100,
-            "Demo processing completed!"
-        );
+        clearFile();
 
         showToast(
-            "Demo processing completed successfully."
+            "PDF uploaded. Refresh document history to check processing."
         );
+
+        await loadDocuments();
 
     } catch (error) {
 
-        console.error(
-            "Processing Error:",
-            error
-        );
+        progress(0, "Upload failed");
 
-        documentRecord.status = "Failed";
-
-        documentRecord.text = "";
-
-        saveDocuments();
-
-        renderDocuments();
-
-        updateProgress(
-            0,
-            "Processing failed."
-        );
-
-        showToast(
-            "Document processing failed.",
-            true
-        );
+        showToast(error.message, true);
 
     } finally {
 
-        isProcessing = false;
+        busy = false;
 
-        browseBtn.disabled = false;
-
-        document.getElementById(
-            "removeFileBtn"
-        ).disabled = false;
-
-        clearSelectedFile();
-
+        $("processBtn").disabled = !selectedFile;
+        $("removeFileBtn").disabled = false;
     }
-
 }
-
-
-// ======================================
-// DEMO TEXT GENERATOR
-// ======================================
-
-function generateDemoText(file) {
-
-    return `CLOUDDOC - DEMONSTRATION RESULT
-
-File Name: ${file.name}
-File Size: ${formatFileSize(file.size)}
-Processing Mode: Simulation
-
-----------------------------------------
-
-SAMPLE DOCUMENT TEXT
-
-This is sample text generated for testing
-the CloudDoc frontend interface.
-
-No actual text has been extracted from
-your uploaded document.
-
-AWS API Gateway health-check integration
-has been configured.
-
-PLANNED PROCESSING WORKFLOW
-
-1. API Gateway receives the upload request.
-
-2. Lambda generates a pre-signed S3 URL.
-
-3. The document is uploaded to Amazon S3.
-
-4. Amazon S3 triggers the processing Lambda.
-
-5. AWS Lambda extracts PDF text using pypdf.
-
-6. Processing results are stored in DynamoDB.
-
-7. The frontend retrieves results via API.
-
-----------------------------------------
-
-End of demonstration result.`;
-
-}
-
-
-// ======================================
-// DASHBOARD STATISTICS
-// ======================================
-
-function updateDashboard() {
-
-    document.getElementById(
-        "totalDocuments"
-    ).textContent = documents.length;
-
-    document.getElementById(
-        "processedDocuments"
-    ).textContent = documents.filter(
-        doc => doc.status === "Completed"
-    ).length;
-
-    document.getElementById(
-        "processingDocuments"
-    ).textContent = documents.filter(
-        doc => doc.status === "Processing"
-    ).length;
-
-    document.getElementById(
-        "failedDocuments"
-    ).textContent = documents.filter(
-        doc => doc.status === "Failed"
-    ).length;
-
-}
-
-
-// ======================================
-// RENDER DOCUMENT HISTORY
-// ======================================
-
-function renderDocuments() {
-
-    const search =
-        searchInput.value.toLowerCase().trim();
-
-    const status = statusFilter.value;
-
-    const filtered = documents.filter(doc => {
-
-        const matchesSearch =
-            doc.name.toLowerCase().includes(search) ||
-            doc.id.toLowerCase().includes(search);
-
-        const matchesStatus =
-            !status || doc.status === status;
-
-        return matchesSearch && matchesStatus;
-
-    });
-
-    documentTable.replaceChildren();
-
-    filtered.forEach(doc => {
-
-        const row = document.createElement("tr");
-
-        const values = [
-
-            doc.id,
-
-            doc.name,
-
-            doc.type,
-
-            formatFileSize(doc.size),
-
-            new Date(doc.date).toLocaleString()
-
-        ];
-
-        values.forEach(value => {
-
-            const cell =
-                document.createElement("td");
-
-            cell.textContent = value;
-
-            row.appendChild(cell);
-
-        });
-
-
-        // Status Badge
-
-        const statusCell =
-            document.createElement("td");
-
-        const badge =
-            document.createElement("span");
-
-        badge.className =
-            "status-badge status-" +
-            doc.status.toLowerCase();
-
-        badge.textContent = doc.status;
-
-        statusCell.appendChild(badge);
-
-        row.appendChild(statusCell);
-
-
-        // Action Buttons
-
-        const actions =
-            document.createElement("td");
-
-        const viewBtn =
-            document.createElement("button");
-
-        viewBtn.className = "action-btn";
-
-        viewBtn.innerHTML =
-            '<i class="fa-solid fa-eye"></i>';
-
-        viewBtn.title = "View Document";
-
-        viewBtn.setAttribute(
-            "aria-label",
-            "View " + doc.name
-        );
-
-        viewBtn.disabled =
-            doc.status !== "Completed";
-
-        viewBtn.addEventListener("click", () => {
-
-            viewDocument(doc.id);
-
-        });
-
-
-        // Delete Button
-
-        const deleteBtn =
-            document.createElement("button");
-
-        deleteBtn.className =
-            "action-btn delete-btn";
-
-        deleteBtn.innerHTML =
-            '<i class="fa-solid fa-trash"></i>';
-
-        deleteBtn.title = "Delete Document";
-
-        deleteBtn.setAttribute(
-            "aria-label",
-            "Delete " + doc.name
-        );
-
-        deleteBtn.disabled =
-            doc.status === "Processing";
-
-        deleteBtn.addEventListener("click", () => {
-
-            deleteDocument(doc.id);
-
-        });
-
-        actions.append(
-            viewBtn,
-            deleteBtn
-        );
-
-        row.appendChild(actions);
-
-        documentTable.appendChild(row);
-
-    });
-
-
-    // Empty State
-
-    if (filtered.length === 0) {
-
-        const row =
-            document.createElement("tr");
-
-        const cell =
-            document.createElement("td");
-
-        cell.colSpan = 7;
-
-        cell.className = "empty-state";
-
-        cell.textContent = "No documents found.";
-
-        row.appendChild(cell);
-
-        documentTable.appendChild(row);
-
-    }
-
-    document.getElementById(
-        "recordCount"
-    ).textContent =
-        `Showing ${filtered.length} of ${documents.length} documents`;
-
-    updateDashboard();
-
-}
-
-
-// ======================================
-// VIEW EXTRACTED TEXT
-// ======================================
-
-function viewDocument(id) {
-
-    const doc = documents.find(
-        item => item.id === id
-    );
-
-    if (!doc || doc.status !== "Completed") return;
-
-    selectedDocumentId = id;
-
-    document.getElementById(
-        "resultFileName"
-    ).textContent = doc.name;
-
-    extractedText.textContent = doc.text;
-
-    const words = doc.text.trim()
-        ? doc.text.trim().split(/\s+/).length
-        : 0;
-
-    document.getElementById(
-        "wordCount"
-    ).textContent = words;
-
-    copyTextBtn.disabled = false;
-
-    downloadTextBtn.disabled = false;
-
-    document.getElementById("results")
-        .scrollIntoView({
-            behavior: "smooth"
-        });
-
-}
-
-
-// ======================================
-// COPY TEXT
-// ======================================
-
-copyTextBtn.addEventListener("click", async () => {
-
-    const doc = documents.find(
-        item => item.id === selectedDocumentId
-    );
-
-    if (!doc) return;
-
-    try {
-
-        await navigator.clipboard.writeText(
-            doc.text
-        );
-
-        showToast(
-            "Text copied successfully."
-        );
-
-    } catch {
-
-        showToast(
-            "Unable to copy text.",
-            true
-        );
-
-    }
-
-});
-
-
-// ======================================
-// DOWNLOAD TEXT
-// ======================================
-
-downloadTextBtn.addEventListener("click", () => {
-
-    const doc = documents.find(
-        item => item.id === selectedDocumentId
-    );
-
-    if (!doc) return;
-
-    const blob = new Blob(
-
-        [doc.text],
-
-        {
-            type: "text/plain;charset=utf-8"
-        }
-
-    );
-
-    const url = URL.createObjectURL(blob);
-
-    const link = document.createElement("a");
-
-    link.href = url;
-
-    link.download =
-        doc.name.replace(/\.[^.]+$/, "") +
-        (doc.demo ? "-demo-result.txt" : "-result.txt");
-
-    document.body.appendChild(link);
-
-    link.click();
-
-    link.remove();
-
-    setTimeout(
-        () => URL.revokeObjectURL(url),
-        1000
-    );
-
-    showToast(
-        "Document result downloaded."
-    );
-
-});
-
-
-// ======================================
-// DELETE DOCUMENT
-// ======================================
-
-function deleteDocument(id) {
-
-    const doc = documents.find(
-        item => item.id === id
-    );
-
-    if (!doc || doc.status === "Processing") return;
-
-    const confirmed = confirm(
-        "Are you sure you want to delete this document record?"
-    );
-
-    if (!confirmed) return;
-
-    documents = documents.filter(
-        doc => doc.id !== id
-    );
-
-    if (selectedDocumentId === id) {
-
-        resetTextViewer();
-
-    }
-
-    saveDocuments();
-
-    renderDocuments();
-
-    showToast(
-        "Document record deleted successfully."
-    );
-
-}
-
-
-// ======================================
-// RESET TEXT VIEWER
-// ======================================
-
-function resetTextViewer() {
-
-    selectedDocumentId = null;
-
-    document.getElementById(
-        "resultFileName"
-    ).textContent = "Not selected";
-
-    document.getElementById(
-        "wordCount"
-    ).textContent = "0";
-
-    extractedText.textContent =
-        "Select a processed document to view extracted text.";
-
-    copyTextBtn.disabled = true;
-
-    downloadTextBtn.disabled = true;
-
-}
-
-
-// ======================================
-// SEARCH, FILTER AND REFRESH
-// ======================================
-
-searchInput.addEventListener(
-    "input",
-    renderDocuments
-);
-
-statusFilter.addEventListener(
-    "change",
-    renderDocuments
-);
-
-document.getElementById("refreshBtn")
-    .addEventListener("click", () => {
-
-        renderDocuments();
-
-        checkAPIHealth();
-
-    });
-
-
-// ======================================
-// SIDEBAR NAVIGATION
-// ======================================
-
-document.querySelectorAll(".nav-link")
-    .forEach(link => {
-
-        link.addEventListener("click", () => {
-
-            document.querySelectorAll(".nav-link")
-                .forEach(item => {
-
-                    item.classList.remove("active");
-
-                });
-
-            link.classList.add("active");
-
-        });
-
-    });
-
-
-// ======================================
-// TOAST NOTIFICATIONS
-// ======================================
-
-function showToast(message, error = false) {
-
-    const toast = document.getElementById("toast");
-
-    toast.textContent = message;
-
-    toast.classList.toggle("error", error);
-
-    toast.classList.add("show");
-
-    clearTimeout(toastTimer);
-
-    toastTimer = setTimeout(() => {
-
-        toast.classList.remove("show");
-
-    }, 3000);
-
-}
-
 
 // ======================================
 // INITIALIZE CLOUDDOC
 // ======================================
 
-loadDocuments();
+async function initializeCloudDoc() {
 
-renderDocuments();
+    const authButton = document.createElement("button");
 
-resetTextViewer();
+    authButton.className = "secondary-btn";
 
-checkAPIHealth();
+    authButton.style.cssText = `
+        padding: 10px 20px;
+        cursor: pointer;
+        border-radius: 8px;
+        background: #2563eb;
+        color: white;
+        border: none;
+    `;
 
-console.log("CloudDoc initialized successfully.");
+    document.querySelector(".topbar").append(authButton);
 
-console.log("AWS API Gateway:", API_BASE_URL);
+    try {
+
+        await handleCallback();
+
+    } catch (error) {
+
+        showToast(error.message, true);
+    }
+
+    const session = getSession();
+
+    authButton.textContent = session
+        ? "Sign out"
+        : "Sign in";
+
+    authButton.onclick = () => {
+
+        if (getSession()) {
+            signOut();
+        } else {
+            signIn().catch(error => {
+                showToast(error.message, true);
+            });
+        }
+    };
+
+    // PDF file selection
+
+    $("fileInput").accept = ".pdf";
+
+    const fileInfo = document.querySelector(
+        "#dropZone .file-info"
+    );
+
+    if (fileInfo) {
+        fileInfo.textContent = "Supported formats: PDF";
+    }
+
+    $("browseBtn").onclick = () => {
+        $("fileInput").click();
+    };
+
+    $("fileInput").onchange = event => {
+        selectFile(event.target.files[0]);
+    };
+
+    $("removeFileBtn").onclick = () => {
+        if (!busy) {
+            clearFile();
+        }
+    };
+
+    $("processBtn").onclick = uploadDocument;
+
+    // Drag and drop
+
+    const dropZone = $("dropZone");
+
+    dropZone.ondragover = event => {
+        event.preventDefault();
+    };
+
+    dropZone.ondrop = event => {
+        event.preventDefault();
+        selectFile(event.dataTransfer.files[0]);
+    };
+
+    // Document history
+
+    $("refreshBtn").onclick = loadDocuments;
+    $("searchInput").oninput = renderDocuments;
+    $("statusFilter").onchange = renderDocuments;
+
+    // Copy extracted text
+
+    $("copyTextBtn").onclick = async () => {
+
+        if (!viewed) return;
+
+        try {
+
+            await navigator.clipboard.writeText(
+                viewed.extracted_text
+            );
+
+            showToast("Text copied.");
+
+        } catch (error) {
+
+            showToast(error.message, true);
+        }
+    };
+
+    // Download extracted text
+
+    $("downloadTextBtn").onclick = () => {
+
+        if (!viewed) return;
+
+        const blob = new Blob(
+            [viewed.extracted_text],
+            { type: "text/plain" }
+        );
+
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+
+        link.href = url;
+
+        link.download =
+            nameOf(viewed).replace(/\.pdf$/i, "") + ".txt";
+
+        link.click();
+
+        setTimeout(() => {
+            URL.revokeObjectURL(url);
+        }, 1000);
+    };
+
+    // Sidebar navigation
+
+    document.querySelectorAll(".nav-link").forEach(link => {
+
+        link.addEventListener("click", () => {
+
+            document.querySelectorAll(".nav-link")
+                .forEach(item => {
+                    item.classList.remove("active");
+                });
+
+            link.classList.add("active");
+        });
+    });
+
+    // Initialize dashboard
+
+    clearFile();
+    resetTextViewer();
+    renderDocuments();
+
+    await checkAPIHealth();
+
+    if (session) {
+
+        await loadDocuments();
+
+        setTimeout(() => {
+
+            if (!getSession()) {
+
+                sessionStorage.removeItem(AUTH_KEY);
+
+                location.reload();
+            }
+
+        }, Math.max(
+            0,
+            session.expiresAt - Date.now()
+        ));
+    }
+
+    console.log("CloudDoc initialized successfully.");
+    console.log("AWS API Gateway:", API_BASE_URL);
+    console.log("Cognito authentication configured.");
+}
+
+// ======================================
+// START APPLICATION
+// ======================================
+
+initializeCloudDoc().catch(error => {
+    showToast(error.message, true);
+});
